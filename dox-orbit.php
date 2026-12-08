@@ -3,7 +3,7 @@
  * Plugin Name:       Dox Orbit
  * Plugin URI:        https://doxstudio.com
  * Description:       Email marketing for WordPress and WooCommerce, from your own site: subscription forms with double opt-in, a block editor or your own HTML code, sending in batches through the site's email, and opens, clicks and unsubscribes in every report.
- * Version:           0.5.2
+ * Version:           0.5.3
  * Author:            Dox Studio
  * Author URI:        https://doxstudio.com
  * License:           GPL v2 or later
@@ -18,7 +18,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'DXO_VERSION', '0.5.2' );
+define( 'DXO_VERSION', '0.5.3' );
 define( 'DXO_FILE', __FILE__ );
 define( 'DXO_PATH', plugin_dir_path( __FILE__ ) );
 define( 'DXO_URL', plugin_dir_url( __FILE__ ) );
@@ -107,19 +107,17 @@ add_action( 'elementor/widgets/register', function ( $manager ) {
 } );
 
 // ─── Auto-actualizaciones desde GitHub (Plugin Update Checker) ────────────────
-// El plugin se actualiza desde las releases del repo, no desde WordPress.org.
+// El plugin lee un info.json estático que el workflow adjunta a cada release.
+// Esa descarga sale de github.com y no cuenta contra el límite de 60 peticiones
+// por hora de la API REST de GitHub, que se agotaría con muchas webs en la misma
+// IP. La ruta larga hace que PUC use el modo JSON y no el modo GitHub. El slug no
+// cambia, así que la opción guardada external_updates-dox-orbit se conserva.
 $dxo_puc = DXO_PATH . 'vendor/plugin-update-checker/plugin-update-checker.php';
 if ( file_exists( $dxo_puc ) ) {
 	require_once $dxo_puc;
 	$dxo_update_checker = \YahnisElsts\PluginUpdateChecker\v5\PucFactory::buildUpdateChecker(
-		'https://github.com/davidzoque/dox-orbit/',
+		'https://github.com/davidzoque/dox-orbit/releases/latest/download/info.json',
 		__FILE__,
 		'dox-orbit'
 	);
-	$dxo_update_checker->setBranch( 'main' );
-	// Usa el ZIP limpio que el workflow de GitHub Actions adjunta a cada release.
-	$dxo_update_checker->getVcsApi()->enableReleaseAssets();
-	if ( defined( 'DXO_GITHUB_TOKEN' ) && DXO_GITHUB_TOKEN ) {
-		$dxo_update_checker->setAuthentication( DXO_GITHUB_TOKEN );
-	}
 }

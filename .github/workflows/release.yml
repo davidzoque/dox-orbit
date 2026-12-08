@@ -1,7 +1,8 @@
 name: Build release ZIP
 
 # Al pushear un tag v* se crea la release con un ZIP limpio del plugin.
-# Plugin Update Checker (enableReleaseAssets) sirve ese ZIP a los sitios.
+# Tambien adjunta info.json: los sitios lo leen (Plugin Update Checker en modo
+# JSON) desde github.com, sin pasar por la API de GitHub y su limite por hora.
 
 on:
   push:
@@ -29,6 +30,12 @@ jobs:
             echo "::error::La versión del header ($PLUGIN_VERSION) no coincide con el tag ($TAG_VERSION)."
             exit 1
           fi
+          CONST_VERSION=$(grep -oP "define\( 'DXO_VERSION', '\K[0-9.]+" dox-orbit.php)
+          echo "Constante DXO_VERSION: $CONST_VERSION"
+          if [ "$TAG_VERSION" != "$CONST_VERSION" ]; then
+            echo "::error::DXO_VERSION ($CONST_VERSION) no coincide con el tag ($TAG_VERSION)."
+            exit 1
+          fi
 
       - name: Pruebas del renderizador
         run: php tests/run.php
@@ -48,8 +55,39 @@ jobs:
           cd build
           zip -rq dox-orbit.zip dox-orbit
 
-      - name: Crear release y adjuntar ZIP
+      - name: Construir info.json (metadatos para Plugin Update Checker)
+        run: |
+          python3 .github/scripts/build-info-json.py dox-orbit.php readme.txt build/info.json
+          # Si el JSON no es valido o le faltan campos clave, el workflow falla
+          # antes de publicar, para no romper las actualizaciones de las webs.
+          jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v and (.name | length > 0) and (.download_url | endswith("/dox-orbit.zip"))' build/info.json
+          cat build/info.json
+
+      # Las instalaciones antiguas (modo GitHub de Plugin Update Checker) toman como
+      # paquete el primer asset de la release, y la API de GitHub los devuelve
+      # ordenados por nombre. El ZIP solo queda primero porque "dox-orbit.zip" va
+      # antes que "info.json". Si el nombre del ZIP pasara a ordenarse despues,
+      # esas instalaciones descargarian info.json como plugin: por eso se vigila.
+      - name: Verificar que el ZIP se ordena antes que info.json
+        run: |
+          FIRST=$(printf '%s\n' "dox-orbit.zip" "info.json" | LC_ALL=C sort | head -n 1)
+          if [ "$FIRST" != "dox-orbit.zip" ]; then
+            echo "::error::dox-orbit.zip debe ordenarse antes que info.json, o las instalaciones antiguas descargarian info.json como paquete."
+            exit 1
+          fi
+
+      # Borrador con los dos archivos, y se publica al final: asi releases/latest
+      # nunca queda sin info.json.
+      - name: Crear release (borrador) y adjuntar ZIP e info.json
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: build/dox-orbit.zip
+          draft: true
+          files: |
+            build/dox-orbit.zip
+            build/info.json
           generate_release_notes: true
+
+      - name: Publicar la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
